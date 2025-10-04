@@ -16,15 +16,22 @@ def generate_user_interests(user, new_message, max_interests=1000):
     Extract the main interest tags from the following user message.
     Return ONLY a comma-separated list of keywords, without any explanation.
     The tags should be concise, like: football, politics, cooking, etc.
-
+    If no main interest tags can be extracted from the user message, return "Not specified !".
+    Do NOT return any text like 'No main interest tags can be extracted'.
     User message:
     {new_message}
     """
 
     messages = [{"role": "user", "content": prompt}]
+    tags_str = call_model(model_name, messages).strip()
 
-    tags_str = call_model(model_name, messages)
+    if not tags_str:
+        return
+
     tags = [t.strip() for t in tags_str.split(",") if t.strip()]
+    if not tags:
+        return
+
     current_tags = set(Interest.objects.filter(user=user).values_list("tag", flat=True))
 
     for tag in tags:
