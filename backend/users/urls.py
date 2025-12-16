@@ -8,4 +8,5 @@ urlpatterns = [
     path('token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
     path('token/logout/', TokenBlacklistView.as_view(), name='token_blacklist'),
     path('user_info/', views.get_user_info, name='get_user_info'),
+    path('all_users/', views.get_all_users, name='get_all_users'),
 ]
