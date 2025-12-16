@@ -42,29 +42,35 @@ def generate_user_interests(user, new_message, max_interests=1000):
 
 
 def call_model(model_name, messages):
-    if model_name == "openai":
-        client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
-        model_id = "gpt-4o-mini"
-    elif model_name == "llama":
-        client = OpenAI(
-            base_url="https://router.huggingface.co/v1",
-            api_key=os.getenv("HUGGINGFACE_API_KEY"),
-        )
-        model_id = "meta-llama/Llama-3.1-8B-Instruct:fireworks-ai"
-    elif model_name == "deepseek":
-        client = OpenAI(
-            base_url="https://router.huggingface.co/v1",
-            api_key=os.getenv("HUGGINGFACE_API_KEY"),
-        )
-        model_id = "deepseek-ai/DeepSeek-V3.2-Exp:novita"
-    else:
-        raise ValueError("Invalid model_name")
+    try:
+        if model_name == "openai":
+            client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+            model_id = "gpt-4o-mini"
+        elif model_name == "llama":
+            client = OpenAI(
+                base_url="https://router.huggingface.co/v1",
+                api_key=os.getenv("HUGGINGFACE_API_KEY"),
+            )
+            model_id = "meta-llama/Meta-Llama-3-8B-Instruct"
+        elif model_name == "deepseek":
+            client = OpenAI(
+                base_url="https://router.huggingface.co/v1",
+                api_key=os.getenv("HUGGINGFACE_API_KEY"),
+            )
+            model_id = "deepseek-ai/DeepSeek-V3.2-Exp:novita"
+        else:
+            raise ValueError("Invalid model_name")
 
-    completion = client.chat.completions.create(
-        model=model_id,
-        messages=messages,
-    )
-    return completion.choices[0].message.content
+        completion = client.chat.completions.create(
+            model=model_id,
+            messages=messages,
+            max_tokens=1024,
+            temperature=0.7,
+        )
+        return completion.choices[0].message.content
+    except Exception as e:
+        print(f"Error calling {model_name} model: {str(e)}")
+        raise
 
 
 
@@ -79,34 +85,46 @@ def chat(request):
     if not query:
         return Response({"error": "Query is required"}, status=400)
 
-    if conversation_id:
-        conversation = Conversation.objects.get(id=conversation_id, user=request.user)
-    else:
-        conversation = Conversation.objects.create(
-            user=request.user,
-            model_name=model_name,
-            language=language,
-        )
+    try:
+        if conversation_id:
+            conversation = Conversation.objects.get(id=conversation_id, user=request.user)
+        else:
+            conversation = Conversation.objects.create(
+                user=request.user,
+                model_name=model_name,
+                language=language,
+            )
 
-    messages = [{"role": msg.role, "content": msg.content} for msg in conversation.messages.order_by("timestamp")]
-    messages.append({"role": "user", "content": query})
+        messages = [{"role": msg.role, "content": msg.content} for msg in conversation.messages.order_by("timestamp")]
+        messages.append({"role": "user", "content": query})
 
-    ai_answer = call_model(model_name, messages)
+        ai_answer = call_model(model_name, messages)
 
-    Message.objects.create(conversation=conversation, role="user", content=query)
-    Message.objects.create(conversation=conversation, role="assistant", content=ai_answer)
+        # Save messages to database
+        user_msg = Message.objects.create(conversation=conversation, role="user", content=query)
+        assistant_msg = Message.objects.create(conversation=conversation, role="assistant", content=ai_answer)
 
-    conversation.save()
+        conversation.save()
 
-    generate_user_interests(request.user, query)
+        generate_user_interests(request.user, query)
 
-    return Response({
-        "conversation_id": str(conversation.id),
-        "query": query,
-        "response": ai_answer,
-        "model_used": model_name,
-        "language": language,
-    })
+        # Return the full message history including the newly created messages
+        all_messages = conversation.messages.order_by("timestamp")
+        message_history = [{"role": m.role, "content": m.content, "timestamp": m.timestamp.isoformat()} for m in all_messages]
+
+        return Response({
+            "conversation_id": str(conversation.id),
+            "query": query,
+            "response": ai_answer,
+            "model_used": model_name,
+            "language": language,
+            "messages": message_history,  # Include full message history
+        })
+    except Exception as e:
+        import traceback
+        print(f"Error in chat view: {str(e)}")
+        print(traceback.format_exc())
+        return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
