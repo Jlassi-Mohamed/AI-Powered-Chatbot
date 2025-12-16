@@ -78,10 +78,17 @@ function ChatPage() {
 
     try {
       const res = await sendMessage(model, query, currentConversation, i18n.language);
-      const newMessage = { role: "user", content: query };
-      const botReply = { role: "assistant", content: res.data.response };
 
-      setMessages((prev) => [...prev, newMessage, botReply]);
+      // Use the message history returned from the backend
+      if (res.data.messages) {
+        setMessages(res.data.messages);
+      } else {
+        // Fallback to manual construction if messages not provided
+        const newMessage = { role: "user", content: query };
+        const botReply = { role: "assistant", content: res.data.response };
+        setMessages((prev) => [...prev, newMessage, botReply]);
+      }
+
       setQuery("");
 
       if (!currentConversation) {
@@ -90,6 +97,7 @@ function ChatPage() {
       }
     } catch (err) {
       console.error(err.response?.data || err.message);
+      alert(`Error: ${err.response?.data?.error || err.message || 'Failed to send message'}`);
     } finally {
       setIsLoading(false);
     }
